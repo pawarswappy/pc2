@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Bus Booking System</title>
+<style>
+  :root { --primary:#ff6600; --bg:#1a1a1a; --card-bg:#2b2b2b; --text:#f0f0f0; --muted:#aaa; --stepActive:#ff6600; }
+  body{margin:0;padding:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--text);}
+  .container{max-width:1200px;margin:auto;padding:20px;}
+  h1{text-align:center;margin-bottom:20px;color:var(--primary);}
+  .steps{display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap;}
+  .steps .step{padding:10px 14px;background:#444;border-radius:6px;cursor:pointer;transition:0.3s;color:var(--text);}
+  .steps .step.active{background:var(--stepActive);color:#fff;}
+  .card{background:var(--card-bg);padding:20px;margin-bottom:20px;border-radius:12px;box-shadow:0 4px 6px rgba(0,0,0,0.5);transition:all 0.5s;}
+  button{cursor:pointer;padding:8px 12px;background:var(--primary);color:#fff;border:none;border-radius:6px;transition:0.3s;}
+  button:hover{opacity:0.85;}
+  input, select{padding:6px 8px;border:1px solid #666;border-radius:6px;margin:4px 0;width:100%;background:#333;color:#fff;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;}
+  .city-card img{width:100%;border-radius:12px;height:150px;object-fit:cover;}
+  .modal{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);display:none;align-items:center;justify-content:center;}
+  .modal.active{display:flex;}
+  .modal .content{background:#2b2b2b;padding:20px;border-radius:12px;width:300px;color:#fff;}
+  .seats-grid{display:grid;grid-template-columns:repeat(5,50px);gap:6px;margin-bottom:10px;}
+  .seat-btn{padding:8px;background:#555;border:none;border-radius:4px;cursor:pointer;transition:0.3s;color:#fff;}
+  .seat-btn.selected{background:var(--primary);color:#fff;}
+  .auth-buttons{display:flex;justify-content:flex-end;gap:10px;margin-bottom:20px;}
+  @media(max-width:600px){.steps{flex-direction:column;}} 
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="auth-buttons">
+    <button onclick="document.getElementById('loginModal').classList.add('active')">Login</button>
+    <button onclick="document.getElementById('signupModal').classList.add('active')">Signup</button>
+  </div>
+<h1>Smart Bus Booking System</h1>
+<div class="steps" id="procedure">
+  <div class="step active" onclick="goToStep(0)">1. Search</div>
+  <div class="step" onclick="goToStep(1)">2. Select Bus</div>
+  <div class="step" onclick="goToStep(2)">3. Seats & Passenger</div>
+  <div class="step" onclick="goToStep(3)">4. Payment</div>
+  <div class="step" onclick="goToStep(4)">5. Confirmation</div>
+</div>
+<div id="procedureDesc" style="margin-bottom:12px;color:var(--muted);font-size:14px">Step 1: Enter route and date, then click <strong>Search</strong>.</div>
+
+<!-- Search Card -->
+<div class="card" id="searchCard">
+  <input type="text" id="fromCity" placeholder="From City" />
+  <input type="text" id="toCity" placeholder="To City" />
+  <input type="date" id="travelDate" />
+  <button onclick="searchBuses()">Search</button>
+</div>
+
+<!-- Results -->
+<div class="card" id="resultsList"></div>
+
+<!-- Seats & Passenger -->
+<div class="card" id="seatsCard" style="display:none"></div>
+
+<!-- Payment -->
+<div class="card" id="paymentCard" style="display:none"></div>
+
+<!-- Booking Confirmation -->
+<div class="card" id="confirmationCard" style="display:none"></div>
+
+<!-- Popular Cities -->
+<h2>Popular Cities</h2>
+<div class="grid" id="citiesGrid">
+  <div class="city-card"><img src="https://images.unsplash.com/photo-1505761671935-60b3a7427bad?w=800"/><h3>Mumbai</h3></div>
+  <div class="city-card"><img src="https://images.unsplash.com/photo-1584447448399-f94f4d3175a5?w=800"/><h3>Pune</h3></div>
+  <div class="city-card"><img src="https://images.unsplash.com/photo-1587474260584-136574528ed5?w=800"/><h3>Nagpur</h3></div>
+  <div class="city-card"><img src="https://images.unsplash.com/photo-1548013146-72479768bada?w=800"/><h3>Delhi</h3></div>
+</div>
+
+<!-- Login Modal -->
+<div class="modal" id="loginModal">
+  <div class="content">
+    <h3>Login</h3>
+    <input id="liUser" placeholder="Username" />
+    <input id="liPass" type="password" placeholder="Password" />
+    <button onclick="doLogin()">Login</button>
+    <button onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<!-- Signup Modal -->
+<div class="modal" id="signupModal">
+  <div class="content">
+    <h3>Signup</h3>
+    <input id="suName" placeholder="Name" />
+    <input id="suUser" placeholder="Username" />
+    <input id="suPass" type="password" placeholder="Password" />
+    <button onclick="doSignup()">Signup</button>
+    <button onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<script>
+let currentResults=[];
+let activeBus=null;
+let selectedSeats=new Set();
+
+function updateProcedure(step){
+  const nodes=document.querySelectorAll('.steps .step');
+  nodes.forEach((n,i)=>n.classList.toggle('active',i===step));
+  const desc=document.getElementById('procedureDesc');
+  const texts=[
+    'Step 1: Enter route and date, then click Search.',
+    'Step 2: Choose a bus from results. Click "View Seats" or "Book".',
+    'Step 3: Select seats and enter passenger details.',
+    'Step 4: Enter mock payment details and confirm payment.',
+    'Step 5: See booking confirmation and ticket.'
+  ];
+  if(desc) desc.innerHTML=texts[step]||'';
+}
+
+function goToStep(step){
+  updateProcedure(step);
+  if(step===0){document.getElementById('searchCard').scrollIntoView({behavior:'smooth'});}
+  else if(step===1){if(currentResults.length===0) searchBuses(); document.getElementById('resultsList').scrollIntoView({behavior:'smooth'});}
+  else if(step===2){if(!activeBus){if(currentResults.length===0){alert('Please search first'); return;} activeBus=currentResults[0];} viewSeats(activeBus.id);}
+  else if(step===3){if(selectedSeats.size===0) selectedSeats.add(1); renderPassengerForm();}
+  else if(step===4){showConfirmation();}
+}
+
+function searchBuses(){
+  const from=document.getElementById('fromCity').value.trim();
+  const to=document.getElementById('toCity').value.trim();
+  if(!from || !to){alert('Enter both cities'); return;}
+  currentResults=[];
+  const resultsDiv=document.getElementById('resultsList');
+  resultsDiv.innerHTML='';
+  for(let i=1;i<=3;i++){
+    const depHour=6+Math.floor(Math.random()*12);
+    const depMin=Math.floor(Math.random()*60);
+    const arrHour=depHour+Math.floor(Math.random()*5+1);
+    const arrMin=depMin;
+    const bus={id:i,name:'Bus '+i,from,to,departure:${depHour}:${depMin<10?'0'+depMin:depMin},arrival:${arrHour}:${arrMin<10?'0'+arrMin:arrMin},fare:Math.floor(Math.random()*500+300)};
+    currentResults.push(bus);
+    const div=document.createElement('div');
+    div.className='card';
+    div.innerHTML=<strong>${bus.name}</strong> ${bus.from} → ${bus.to} | Departure: ${bus.departure} Arrival: ${bus.arrival} | ₹${bus.fare} <button onclick='viewSeats(${bus.id})'>View Seats</button>;
+    resultsDiv.appendChild(div);
+  }
+}
+
+function viewSeats(busId){
+  const bus=currentResults.find(b=>b.id===busId);
+  if(!bus) return;
+  activeBus=bus;
+  const seatsCard=document.getElementById('seatsCard');
+  seatsCard.style.display='block';
+  let html=<h3>${bus.name} Seats</h3>;
+  html+='<div class="seats-grid">';
+  for(let i=1;i<=20;i++) html+=<button class='seat-btn' id='seat${i}' onclick='selectSeat(${i})'>${i}</button>;
+  html+='</div><button onclick="goToStep(3)">Next: Payment</button>';
+  seatsCard.innerHTML=html;
+  seatsCard.scrollIntoView({behavior:'smooth'});
+}
+
+function selectSeat(n){
+  const btn=document.getElementById('seat'+n);
+  if(selectedSeats.has(n)){selectedSeats.delete(n); btn.classList.remove('selected');}
+  else{selectedSeats.add(n); btn.classList.add('selected');}
+}
+
+function renderPassengerForm(){
+  const paymentCard=document.getElementById('paymentCard');
+  paymentCard.style.display='block';
+  let html=<h3>Payment for ${activeBus.name}</h3>;
+  html+=<p>Seats: ${Array.from(selectedSeats).join(', ')} | Total: ₹${activeBus.fare*selectedSeats.size}</p>;
+  html+=<input placeholder='Card Number' /><input placeholder='Name on Card' /><button onclick='confirmPayment()'>Pay</button>;
+  paymentCard.innerHTML=html;
+  paymentCard.scrollIntoView({behavior:'smooth'});
+}
+
+function confirmPayment(){
+  const bookings=JSON.parse(localStorage.getItem('sb_bookings')||'[]');
+  bookings.push({id:Date.now(),bus:activeBus,seats:Array.from(selectedSeats),total:activeBus.fare*selectedSeats.size});
+  localStorage.setItem('sb_bookings',JSON.stringify(bookings));
+  alert('Payment Successful!');
+  goToStep(4);
+}
+
+function showConfirmation(){
+  const bookings=JSON.parse(localStorage.getItem('sb_bookings')||'[]');
+  if(bookings.length===0){alert('No bookings yet. Complete payment first.'); return;}
+  const last=bookings[bookings.length-1];
+  const confCard=document.getElementById('confirmationCard');
+  confCard.style.display='block';
+  confCard.innerHTML=<h3>Booking Confirmation</h3><div><strong>Booking ID:</strong> ${last.id}</div><div><strong>Route:</strong> ${last.bus.from} → ${last.bus.to}</div><div><strong>Seats:</strong> ${last.seats.join(', ')}</div><div><strong>Total:</strong> ₹${last.total}</div>;
+  confCard.scrollIntoView({behavior:'smooth'});
+}
+
+function doLogin(){const u=document.getElementById('liUser').value.trim(); const p=document.getElementById('liPass').value.trim(); if(u && p){alert('Logged in (demo)'); closeModal();} else alert('Enter username & password');}
+function doSignup(){const n=document.getElementById('suName').value.trim(); const u=document.getElementById('suUser').value.trim(); const p=document.getElementById('suPass').value.trim(); if(n && u && p){const users=JSON.parse(localStorage.getItem('sb_accounts')||'[]'); users.push({name:n,user:u,pass:p}); localStorage.setItem('sb_accounts',JSON.stringify(users)); alert('Account created & logged in (demo)'); closeModal();} else alert('Please fill details');}
+function closeModal(){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('active'));}
+</script>
+</body>
+</html>
